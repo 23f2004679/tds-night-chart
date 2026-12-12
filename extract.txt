@@ -1,1 +1,17 @@
-test
+Reproducible agent instructions
+===============================
+1. Open your personal chart link from the GA6 question in a logged-in browser (Playwright, headless Chromium).
+2. Inspect the page: scripts, window globals, chart library objects (Chart.js / ECharts / Plotly / SVG data), and network responses.
+3. Read the exact underlying revenue values for every date code and the assignment ID shown on the chart.
+4. Round each value to whole dollars and write report.json as {"assignment": ID, "values": {date code: integer}}.
+
+JavaScript executed in the chart page (body of an async function, run with page.evaluate):
+
+// --- step 1 ---
+const chart = Chart.getChart(document.getElementById('c'));
+const assignment = chart.options.plugins.title.text.match(/Assignment (\S+)/)[1];
+const labels = chart.data.labels;
+const cents = chart.data.datasets[0].data;
+const values = {};
+labels.forEach((label, i) => { values[label] = Math.round(cents[i] / 100); });
+return { assignment, values };
