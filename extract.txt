@@ -9,9 +9,9 @@ JavaScript executed in the chart page (body of an async function, run with page.
 
 // --- step 1 ---
 const chart = Chart.getChart(document.getElementById('c'));
-const assignment = chart.options.plugins.title.text.match(/Assignment (\S+)/)[1];
 const labels = chart.data.labels;
-const cents = chart.data.datasets[0].data;
-const values = {};
-labels.forEach((label, i) => { values[label] = Math.round(cents[i] / 100); });
-return { assignment, values };
+const data = chart.data.datasets[0].data;
+return {
+  assignment: chart.options.plugins.title.text.match(/Assignment (.+)/)[1],
+  values: Object.fromEntries(labels.map((label, i) => [label, Math.round(data[i] / 100)])),
+};
