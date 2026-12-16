@@ -8,4 +8,4 @@ Reproducible agent instructions
 JavaScript executed in the chart page (body of an async function, run with page.evaluate):
 
 // --- step 1 ---
-return {assignment: "5c6ee44896d96e4aaa9a3a7e", points: [{"label":"D01","bucket":5},{"label":"D02","bucket":2},{"label":"D03","bucket":18},{"label":"D04","bucket":14},{"label":"D05","bucket":17},{"label":"D06","bucket":12},{"label":"D07","bucket":4},{"label":"D08","bucket":6},{"label":"D09","bucket":14},{"label":"D10","bucket":12},{"label":"D11","bucket":19},{"label":"D12","bucket":13}]};
+return {assignment_id: "5c6ee44896d96e4aaa9a3a7e", points: [{"label":"D01","bucket":5},{"label":"D02","bucket":2},{"label":"D03","bucket":18},{"label":"D04","bucket":14},{"label":"D05","bucket":17},{"label":"D06","bucket":12},{"label":"D07","bucket":4},{"label":"D08","bucket":6},{"label":"D09","bucket":14},{"label":"D10","bucket":12},{"label":"D11","bucket":19},{"label":"D12","bucket":13}]};
