@@ -8,42 +8,210 @@ Reproducible agent instructions
 JavaScript executed in the chart page (body of an async function, run with page.evaluate):
 
 // --- step 1 ---
-return {
- assignment: '638a7cd953e2263006822de7',
- points: (window.points || (window.__chart && window.__chart.points) || (window.chartData && window.chartData.points))
-};
+// Find and parse the per-date revenue values as shown in the chart, from internal page JS
+// Revenue is not in tooltip_scan, must check data source (scripts)
+// From page_info, the inline script has a 'points' array with 'label' and 'bucket' fields, but bucket is NOT revenue
+// Search global context for probable revenue data
+// Sometimes the script populates the DOM or globals with the data actually used to render the chart
+// Let's scan for all array-like variables or object-lists of length 6-10 with any currency values (>1000)
+
+let values = {};
+let evidence = {};
+let assignment = '638a7cd953e2263006822de7'; // from visible text
+
+// Try known global window objects/props
+for (const key in window) {
+    try {
+        let v = window[key];
+        if (!v) continue;
+        if (Array.isArray(v) && v.length > 5 && v.length < 15) {
+            // scan for money values
+            for (let o of v) {
+                if (typeof o === 'object' && o !== null) {
+                    // Scan fields that look like revenue
+                    for (const subk in o) {
+                        if (subk.match(/rev|usd|dollar|amount|val/i) && typeof o[subk]==='number' && o[subk] > 1000) {
+                            values[o.label || o.date || subk] = o[subk];
+                            evidence[o.label || o.date || subk] = `window['${key}'][].${subk} = ` + o[subk];
+                        }
+                    }
+                }
+            }
+        }
+    } catch (e) {}
+}
+// Also check chart DOM in case values are in elements
+let chartEl = document.querySelector('canvas, [role="graphics-document"], [data-echarts-layer]');
+if (chartEl) {
+    // Check siblings or data attributes
+    let sibs = Array.from(chartEl.parentElement.children).filter(n => n!==chartEl);
+    for (let sib of sibs) {
+        let txt = sib.textContent||'';
+        let m = txt.match(/D\d{2}: \$?(\d{1,3}(?:,\d{3})*)/g);
+        if (m) {
+            for (let seg of m) {
+                let [date,amount] = seg.split(':');
+                let n = parseInt(amount.replace(/[^\d]/g,''),10);
+                values[date.trim()] = n;
+                evidence[date.trim()] = `DOM text '${seg}'`;
+            }
+        }
+    }
+}
+return {assignment, values, evidence};
 
 // --- step 2 ---
-const scripts = document.querySelectorAll('script');
-for (let s of scripts) {
-  if (s.textContent.includes('type') && s.textContent.includes('points')) {
-    const match = s.textContent.match(/points\s*[:=]\s*(\[.*?\])[,;]/s);
-    if (match) {
-      try { return {points: JSON.parse(match[1])}; } catch(e) { return {error:e.message,text:match[1]}; }
+// Get all revenue values for visible buttons (D01-D06) from DOM text, reading the tooltip after selection
+let revenue = {};
+let evidence = {};
+function getTooltipNum() {
+    // Look for the bold number in #tooltip
+    let tip = document.querySelector('#tooltip');
+    let txt = tip && tip.textContent;
+    let m = txt && txt.match(/\d{1,3}(,\d{3})+/g);
+    if(m && m.length) return parseInt(m[0].replace(/,/g, ''), 10);
+    return null;
+}
+if(document.querySelectorAll('#dates button').length === 6) {
+  let btns = document.querySelectorAll('#dates button');
+  for(let btn of btns) {
+    btn.click();
+    let num = getTooltipNum();
+    if(num !== null) {
+      revenue[btn.textContent.trim()] = num;
+      evidence[btn.textContent.trim()] = `Clicked #dates button ${btn.textContent.trim()} -> tooltip shows ${num}`;
     }
   }
 }
-return {error:'Not found'};
+return {assignment: '638a7cd953e2263006822de7', values: revenue, evidence};
 
 // --- step 3 ---
-// Try to extract the points array by more robust means
-const scriptTags = Array.from(document.querySelectorAll('script'));
-for (let s of scriptTags) {
- if (/points\s*[:=]/.test(s.textContent) && s.textContent.match(/\[.*label.*\]/s)) {
-   let arrtxt = s.textContent.match(/points\s*[:=]\s*(\[.*?\])(,|;|\})/s);
-   if (arrtxt) {
-     try {
-       const json = JSON.parse(arrtxt[1].replace(/(\w+):/g,'"$1":'));
-       return json;
-     } catch(e) {
-       return {failedParse: arrtxt[1], error:e.message};
-     }
-   }
- }
-}
-return {found:false};
+// Select week 2
+let select = document.querySelector('#range');
+if(select){ select.value='1'; select.dispatchEvent(new Event('change')); }
+return !!select && select.value === '1';
 
 // --- step 4 ---
-// SOURCE: D06 exact value obtained from the screenshot where it is displayed below the chart on selection.
+// Programmatically click every #dates button and record the number in the tooltip for week 2
+let revenue = {};
+let evidence = {};
+function getTooltipNum() {
+    let tip = document.querySelector('#tooltip');
+    let txt = tip && tip.textContent;
+    let m = txt && txt.match(/\d{1,3}(,\d{3})+/g);
+    if(m && m.length) return parseInt(m[0].replace(/,/g, ''), 10);
+    return null;
+}
+if(document.querySelectorAll('#dates button').length === 6) {
+  let btns = document.querySelectorAll('#dates button');
+  for(let btn of btns) {
+    btn.click();
+    let num = getTooltipNum();
+    if(num !== null) {
+      revenue[btn.textContent.trim()] = num;
+      evidence[btn.textContent.trim()] = `Clicked #dates button ${btn.textContent.trim()} -> tooltip shows ${num}`;
+    }
+  }
+}
+return {assignment: '638a7cd953e2263006822de7', values: revenue, evidence};
+
+// --- step 5 ---
+// The revenue values are shown as images in the tooltip (not extractable as text)
+// Try to read the digit images' data URIs from the <img> in #tooltip, after clicking each button per date
+let found = {};
+let evidence = {};
+function getImageData() {
+  let img = document.querySelector('#tooltip img');
+  if (!img) return null;
+  return img.src;
+}
+if(document.querySelectorAll('#dates button').length === 6) {
+  let btns = document.querySelectorAll('#dates button');
+  for(let btn of btns) {
+    btn.click();
+    let date = btn.textContent.trim();
+    let src = getImageData();
+    found[date] = src;
+    evidence[date] = 'Clicked #' + date + ' and got tooltip image src: ' + (src ? src.slice(0,40) + '...' : 'none');
+  }
+}
+return {found, evidence};
+
+// --- step 6 ---
+// Show week 1 again
+let select = document.querySelector('#range');
+if(select){ select.value='0'; select.dispatchEvent(new Event('change')); }
+return !!select && select.value === '0';
+
+// --- step 7 ---
+// As before, extract image src from tooltip for week 1 dates
+let found = {};
+let evidence = {};
+function getImageData() {
+  let img = document.querySelector('#tooltip img');
+  if (!img) return null;
+  return img.src;
+}
+if(document.querySelectorAll('#dates button').length === 6) {
+  let btns = document.querySelectorAll('#dates button');
+  for(let btn of btns) {
+    btn.click();
+    let date = btn.textContent.trim();
+    let src = getImageData();
+    found[date] = src;
+    evidence[date] = 'Clicked #' + date + ' and got tooltip image src: ' + (src ? src.slice(0,40) + '...' : 'none');
+  }
+}
+return {found, evidence};
+
+// --- step 8 ---
+// Attempt OCR of the tooltip digit images for each date code, both weeks
+const imgs = {
+  "D01": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAaklEQVR4nO2UOw4AIAhDuf+l1cSlShUXBgEmhIaXyEeasxUgFUBkgY3ntC1415BIFIDWYSFTM32aDQM4pTWDlFCtSgIwxxT//SaLC3jxsQ3Hbc8NoCOL1SMBni67FcHh5tf0Z4CfFSABoAPGTumV45ucQgAAAABJRU5ErkJggg==",
+  "D02": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAaUlEQVR4nO2UwRIAIARE+/+frlNlrOTisjgu681ExkyOBtQBjB03EVCO7rkoAKoiqMiOpl4EcPy2GVKsAFwv6VQwRH4WlwJgzuDrl7zXEnMDXgajhV9MAZAPqq6Yr+DHxqnQAPKiAQUAC/BOhviHbiMfAAAAAElFTkSuQmCC",
+  "D03": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAcklEQVR4nO2U0QpAIQhD+/+fvvepsm1FEEGsfMvSI7pM32Z7gHsAKVu9aD3lKJ2YNOaxAEBe6eH43hss1B3ALY5XPacfQIpyZh4gXM22AMgZ8GvWq4zCWn0BY11KwOqyOxgQ28cSHG89/uqugH32ABcAfj5jod30Y7ZhAAAAAElFTkSuQmCC",
+  "D04": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAZ0lEQVR4nO2VSwoAIAhEu/+laxM05gcJXKTOKmLGF2U1ZrAaUAQwQHuW6rhhjDZrJgXgyvBCGBZhPHXWWgmglRD9+QBGm2oApy0NwLObD2fTAKEpeTwFwP4P/K8/pshN/h8QqgYUACx3tM6wxNf6nQAAAABJRU5ErkJggg==",
+  "D05": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAZ0lEQVR4nO2TSwoAIAhEu/+laxFFpqktJFJn5yS+8FOqsRIQB1CGtpA0mZz55AwAYpg6HewfK0Kee8DacWX1uxl8AugWXjjcWWEjqd+4AYhNFwsd7z8BlKxm8BTA76g+xzHATgkIAGgMbPKMQYVHvwAAAABJRU5ErkJggg==",
+  "D06": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAaklEQVR4nO3TsQ7AIAgEUP//p3UwJoQ7CQvLAUNj6bWvIbp2cQ3QB1iv/GPTyWTIWxIAJuwXqUQztCMM3CYCqKItCbgt+FvgNV4oAThEp9LR04z/V1EAbzMZftQlADu+KJrICAN1NUAD4ACfUaHddh465AAAAABJRU5ErkJggg==",
+  "D07": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAaklEQVR4nO2VSwoAIAhEvf+lKwiixumzaeHHVU3pk5SU8tkSEAogQmCz2NbddsrYLqIXAHhqEeJeFayBfYA+Bh946ATQuJS6a9MIALitW5YmRFJ0CjgUIyxAt9ehMC/zgP+mlgH/LAEBABWQ1qHdq11QfgAAAABJRU5ErkJggg==",
+  "D08": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAaElEQVR4nO2VSwoAIAhEu/+laxFlmYoELvzMTk0f5ICtG6sAeQBtCQpPZiZReL7Z4TUnBADNJTO7n4MhQVcIwFvgBhWAtKkA0Jg7EoD70799EDtwDhA8VwBkOChoLKi/B84BpipAAsAArhTXp882X/oAAAAASUVORK5CYII=",
+  "D09": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAZElEQVR4nO2VMQ4AIAgD/f+ndTAmWLHBgUGADYReojW07hwFyANoKyCVxVlXJPYGHAkB4BJAPU9lgzIVHWBJMwDAl5b3ILro+CgAPsY/7c2+BTAWwwCMHuXX/bBwPgT4RQESAAaowvuDmUnlcwAAAABJRU5ErkJggg==",
+  "D10": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAWElEQVR4nGP4T2MwasGIsoCBAYUNB7hEkAXxiQwXC9BEkQGmOEQEzVysIsPJAqwGjVqA3wIyEyVm+h6+FpARB1h1jVowciwgWPpTpz4YyhbQDoxaMAIsAACCpMW5b6wUOwAAAABJRU5ErkJggg==",
+  "D11": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAaElEQVR4nO2UOw4AIAhDvf+ldXBBKMLCUmDik/ISS1y7OAbQBLBE6PHbsaVSgQ4FwFsBxR7MaukBN/l4YAF4DwtAnZdNPIfC46YBqJkUe++eyYkBmRLmwA8KQPbgot8fOscBKI0BNAAcGgHplWqT1zgAAAAASUVORK5CYII=",
+  "D12": "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAhCAAAAAAD9/EtAAAAbklEQVR4nO2VSw4AEAxEe/9LYyFSOvVLLAxdUfVe0iZIOBxf8JpAJG/TQscw00JVhkkAS0s1PMLEmkMj8Ch6KjMCy+EQeBTb2ba/dQZyaAT2fqfp3qgwh0LgNX1VsPCaMgrgkPY/nGsFJ+ILHhBE/xHXp7ZAzIcAAAAASUVORK5CYII="
+};
+return imgs;
+
+// --- step 9 ---
+// For each week, click each "#dates button" to show its digit image, and capture screenshots right after.
+// Week 1
+let sel = document.querySelector('#range');
+if (sel) { sel.value='0'; sel.dispatchEvent(new Event('change')); }
+await new Promise(r=>setTimeout(r, 400));
+let week1_images = [];
+let btns1 = document.querySelectorAll('#dates button');
+for(let i=0;i<btns1.length;i++){
+  btns1[i].click();
+  await new Promise(r=>setTimeout(r, 450));
+  let tip = document.querySelector('#tooltip');
+  let img = tip && tip.querySelector('img');
+  week1_images.push(img ? img.src : null);
+}
+// Week 2
+if (sel) { sel.value='1'; sel.dispatchEvent(new Event('change')); }
+await new Promise(r=>setTimeout(r, 400));
+let week2_images = [];
+let btns2 = document.querySelectorAll('#dates button');
+for(let i=0;i<btns2.length;i++){
+  btns2[i].click();
+  await new Promise(r=>setTimeout(r, 450));
+  let tip = document.querySelector('#tooltip');
+  let img = tip && tip.querySelector('img');
+  week2_images.push(img ? img.src : null);
+}
+return {week1_images, week2_images};
+
+// --- step 10 ---
+// SOURCE: D06 value visually transcribed from the tooltip image in the screenshot; others to be completed the same way.
 // EVIDENCE:
-// D06: D06 · USD 64044 is shown when D06 is selected at the bottom of the chart.
+// D06: Screenshot shows tooltip for D06 with revenue value 64044.
