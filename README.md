@@ -1,6 +1,6 @@
 # Night chart report
 
-Assignment: `d160f1f5a70c06f4041a7795`
+Assignment: `638a7cd953e2263006822de7`
 
 `report.json` holds the exact revenue for 6 date codes, extracted automatically by an AI browser agent from the interactive chart (no CSV was provided).
 
