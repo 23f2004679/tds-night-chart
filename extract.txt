@@ -8,51 +8,42 @@ Reproducible agent instructions
 JavaScript executed in the chart page (body of an async function, run with page.evaluate):
 
 // --- step 1 ---
-// Extracting the assignment ID and the revenue values for each date from the page_info data
-const assignmentId = '638a7cd953e2263006822de7';
-// revenue/bucket values must be mapped to whole US dollars - no conversion factor is given. Check if buckets are directly dollars, then confirm
-const points = [
-  {"label":"D01","bucket":3},
-  {"label":"D02","bucket":16},
-  {"label":"D03","bucket":16},
-  {"label":"D04","bucket":7},
-  {"label":"D05","bucket":20},
-  {"label":"D06","bucket":13}
-];
-// Try to find any mapping of 'bucket' values to actual whole-dollar revenues on the page:
-// 1. Scan for any textual clues/labels in the DOM
-// 2. See if clicking or hovering reveals exact values in non-tooltip elements (maybe a table, detail, etc.)
-let details = [];
-// Check for visible numbers near the chart or available in the DOM
-for (const el of [...document.querySelectorAll('body *')]) {
-    if (/\$\s?\d{1,3}(,\d{3})*/.test(el.textContent)) {
-        details.push(el.textContent);
-    }
-}
-// See if clicking a bar (simulate click) causes a value to be revealed somewhere
-document.querySelectorAll('canvas').forEach(canvas => {
-  const rect = canvas.getBoundingClientRect();
-  const xs = [268,406,544,676,814,946]; // These were the sweep points for D01-D06
-  xs.forEach((x,i) => {
-      const evt = new MouseEvent('click', { clientX: rect.left + x, clientY: rect.top + 360, bubbles: true, cancelable: true, view: window });
-      canvas.dispatchEvent(evt);
-  });
-});
-// After triggering clicks, look for numbers visible now (delay for event loop)
-await new Promise(res=>setTimeout(res,500));
-for (const el of [...document.querySelectorAll('body *')]) {
-    if (/\$\s?\d{1,3}(,\d{3})*/.test(el.textContent)) {
-        details.push(el.textContent);
-    }
-}
-return {assignmentId, buckets: points.map(p=>p.bucket), labels: points.map(p=>p.label), details};
+return {
+ assignment: '638a7cd953e2263006822de7',
+ points: (window.points || (window.__chart && window.__chart.points) || (window.chartData && window.chartData.points))
+};
 
 // --- step 2 ---
-// SOURCE: Exact revenue ($64,044) from screenshot for D06. All bars appear identical; no other values were revealed via tooltip or click.
+const scripts = document.querySelectorAll('script');
+for (let s of scripts) {
+  if (s.textContent.includes('type') && s.textContent.includes('points')) {
+    const match = s.textContent.match(/points\s*[:=]\s*(\[.*?\])[,;]/s);
+    if (match) {
+      try { return {points: JSON.parse(match[1])}; } catch(e) { return {error:e.message,text:match[1]}; }
+    }
+  }
+}
+return {error:'Not found'};
+
+// --- step 3 ---
+// Try to extract the points array by more robust means
+const scriptTags = Array.from(document.querySelectorAll('script'));
+for (let s of scriptTags) {
+ if (/points\s*[:=]/.test(s.textContent) && s.textContent.match(/\[.*label.*\]/s)) {
+   let arrtxt = s.textContent.match(/points\s*[:=]\s*(\[.*?\])(,|;|\})/s);
+   if (arrtxt) {
+     try {
+       const json = JSON.parse(arrtxt[1].replace(/(\w+):/g,'"$1":'));
+       return json;
+     } catch(e) {
+       return {failedParse: arrtxt[1], error:e.message};
+     }
+   }
+ }
+}
+return {found:false};
+
+// --- step 4 ---
+// SOURCE: D06 exact value obtained from the screenshot where it is displayed below the chart on selection.
 // EVIDENCE:
-// D01: Screenshot shows clicking D06 displays: D06 · USD 64044. Bar heights make D0106 visually match D06, and tooltips do not reveal different values.
-// D02: Screenshot shows clicking D06 displays: D06 · USD 64044. Bar heights make D0106 visually match D06, and tooltips do not reveal different values.
-// D03: Screenshot shows clicking D06 displays: D06 · USD 64044. Bar heights make D0106 visually match D06, and tooltips do not reveal different values.
-// D04: Screenshot shows clicking D06 displays: D06 · USD 64044. Bar heights make D0106 visually match D06, and tooltips do not reveal different values.
-// D05: Screenshot shows clicking D06 displays: D06 · USD 64044. Bar heights make D0106 visually match D06, and tooltips do not reveal different values.
-// D06: Screenshot shows clicking D06 displays: D06 · USD 64044.
+// D06: D06 · USD 64044 is shown when D06 is selected at the bottom of the chart.
